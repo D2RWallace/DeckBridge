@@ -1,0 +1,106 @@
+name: Build Windows (Custom)
+
+on:
+  workflow_dispatch:
+
+env:
+  DECKBRIDGE_NO_TELEMETRY: '1'
+
+jobs:
+  build-windows:
+    name: Build windows-x86_64 (NSIS + portable)
+    runs-on: windows-latest
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Sync version into Cargo.toml/tauri.conf.json
+        run: node src/scripts/sync-version.mjs
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            src/rust -> target
+            src/src-tauri -> target
+          shared-key: custom-windows-x86_64
+
+      - name: Cache txiki.js runtime
+        uses: actions/cache@v6
+        with:
+          path: vendor/txiki.js/build/tjs.exe
+          key: tjs-windows-x86_64-${{ hashFiles('mise.toml') }}
+
+      - name: Cache hidapi.dll
+        id: hidapi-cache
+        uses: actions/cache@v6
+        with:
+          path: vendor/hidapi/hidapi.dll
+          key: hidapi-0.15.0-windows-x86_64
+
+      - name: Build hidapi.dll
+        if: steps.hidapi-cache.outputs.cache-hit != 'true'
+        run: |
+          git clone --depth 1 --branch hidapi-0.15.0 https://github.com/libusb/hidapi C:\hidapi-src
+          cmake -B C:\hidapi-build -S C:\hidapi-src
+          cmake --build C:\hidapi-build --config Release
+          $dll = Get-ChildItem -Path C:\hidapi-build -Filter hidapi.dll -Recurse | Select-Object -First 1
+          if (-not $dll) { Write-Error "hidapi.dll not found after build"; exit 1 }
+          New-Item -ItemType Directory -Force -Path "vendor/hidapi" | Out-Null
+          Copy-Item $dll.FullName "vendor/hidapi/hidapi.dll"
+
+      - name: Configure hidapi.dll
+        run: echo "HIDAPI_LIB=${{ github.workspace }}\vendor\hidapi\hidapi.dll" >> $env:GITHUB_ENV
+
+      - uses: jdx/mise-action@v5
+
+      - name: Install pinned Tauri CLI
+        working-directory: src/src-tauri
+        run: pnpm install --frozen-lockfile
+
+      - name: Set up txiki.js runtime
+        run: mise run tjs-setup
+
+      - name: Stamp icon + version info into the runtime
+        run: |
+          Invoke-WebRequest -Uri "https://github.com/electron/rcedit/releases/download/v2.0.0/rcedit-x64.exe" -OutFile rcedit.exe
+          ./src/scripts/stamp-exe.ps1 -Target "vendor/txiki.js/build/tjs.exe" -Rcedit "rcedit.exe"
+
+      - name: Compile relay binary
+        run: mise run compile
+
+      - name: Stamp icon + version info into the tray binary
+        run: ./src/scripts/stamp-exe.ps1 -Target "src/rust/target/release/deckbridge-tray.exe" -Rcedit "rcedit.exe"
+
+      - name: Smoke test (real mode, poll WebUI, then kill)
+        run: ./src/scripts/e2e-smoke.ps1
+
+      - name: Package portable zip
+        run: node src/scripts/package.mjs
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-x86_64-portable
+          path: dist/*.zip
+          if-no-files-found: error
+
+      - name: Stage sidecars for Tauri (target-triple names)
+        run: |
+          $relay = if (Test-Path "deckbridge.exe") { "deckbridge.exe" } else { "deckbridge" }
+          Copy-Item $relay "src/src-tauri/binaries/deckbridge-x86_64-pc-windows-msvc.exe" -Force
+          Copy-Item "src/rust/target/release/deckbridge-tray.exe" "src/src-tauri/binaries/deckbridge-tray-x86_64-pc-windows-msvc.exe" -Force
+          Get-ChildItem "src/src-tauri/binaries/"
+
+      - name: Build Tauri NSIS installer
+        working-directory: src/src-tauri
+        continue-on-error: true
+        run: pnpm tauri build --bundles nsis
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-x86_64-installer
+          path: src/src-tauri/target/release/bundle/nsis/*-setup.exe
+          if-no-files-found: ignore
