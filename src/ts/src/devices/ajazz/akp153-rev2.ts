@@ -60,3 +60,12 @@ export const MARS_MSD_ONE_REV2_MODEL: DeviceModel = {
     extraKeys: [16, 17, 18],
   },
 };
+
+export const SOOMFON_CN001_MODEL: DeviceModel = {
+  ...MARS_MSD_ONE_REV2_MODEL,
+  id: 'soomfon-cn001',
+  name: 'Soomfon Stream Controller (CN001)',
+  vendor: 'soomfon',
+  usbVendorId: 0x1500,
+  usbProductIds: [0x3003],
+};
