@@ -19,6 +19,7 @@ import {
   AJAZZ_AKP153E_REV2_MODEL,
   AJAZZ_AKP153R_REV2_MODEL,
   MARS_MSD_ONE_REV2_MODEL,
+  SOOMFON_CN001_MODEL,
 } from './ajazz/akp153-rev2.js';
 
 // Probe order: Elgato first (priority over Mirabox), then 293V3 before 293S. Everything
@@ -35,6 +36,7 @@ export const DEVICE_MODELS: DeviceModel[] = [
   AJAZZ_AKP153E_REV2_MODEL,
   AJAZZ_AKP153R_REV2_MODEL,
   MARS_MSD_ONE_REV2_MODEL,
+  SOOMFON_CN001_MODEL,
   FIFINE_D6_MODEL,
   FIFINE_D6_REV2_MODEL,
   ULANZI_D200_MODEL,
